@@ -260,11 +260,21 @@ RETURNING id;
 -- Replaces the ON DELETE CASCADE of attachment.chat_message_id for a message
 -- deleted on its own (a removed chat input, a silent wakeup turn's hidden row).
 -- Lock the message before this (LockUserChatInputByTask), so a writer binding
--- a file to it has committed. Returns the storage URLs for cleanup after
--- commit.
-DELETE FROM attachment
-WHERE chat_message_id = ANY(@chat_message_ids::uuid[])
-RETURNING url;
+-- a file to it has committed. Returns only storage URLs no longer referenced by
+-- any other attachment in the workspace.
+WITH deleted AS (
+  DELETE FROM attachment AS target
+  WHERE target.chat_message_id = ANY(@chat_message_ids::uuid[])
+  RETURNING target.id, target.workspace_id, target.url
+)
+SELECT DISTINCT d.url
+FROM deleted d
+WHERE NOT EXISTS (
+  SELECT 1 FROM attachment other
+  WHERE other.workspace_id = d.workspace_id
+    AND other.url = d.url
+    AND other.id NOT IN (SELECT id FROM deleted)
+);
 
 -- name: ListAttachmentsByChatMessage :many
 SELECT * FROM attachment
@@ -382,7 +392,7 @@ WITH deleted AS (
   DELETE FROM attachment
   WHERE attachment.id = $1 AND attachment.workspace_id = $2
     AND attachment.source_context_id IS NULL
-  RETURNING issue_id, comment_id
+  RETURNING id, issue_id, comment_id, url
 ), bumped_issue AS (
   UPDATE issue
   SET revision = revision + 1
@@ -396,7 +406,40 @@ WITH deleted AS (
 )
 SELECT EXISTS(SELECT 1 FROM deleted) AS changed,
        COALESCE((SELECT revision FROM bumped_issue), 0)::bigint AS issue_revision,
-       COALESCE((SELECT revision FROM bumped_comment), 0)::bigint AS comment_revision;
+       COALESCE((SELECT revision FROM bumped_comment), 0)::bigint AS comment_revision,
+       EXISTS(
+         SELECT 1 FROM attachment other
+         WHERE other.workspace_id = $2
+           AND other.url IN (SELECT url FROM deleted)
+           AND other.id <> $1
+       ) AS url_still_referenced;
+
+-- name: CreateClonedChatAttachment :one
+-- Clones an attachment record onto a forked chat session and message while
+-- reusing the underlying storage object URL.
+INSERT INTO attachment (
+  id, workspace_id, chat_session_id, chat_message_id,
+  uploader_type, uploader_id, filename, url, content_type, size_bytes,
+  width, height, created_at
+)
+SELECT
+  sqlc.arg(id),
+  sqlc.arg(workspace_id),
+  sqlc.arg(chat_session_id),
+  sqlc.arg(chat_message_id),
+  sqlc.arg(uploader_type),
+  sqlc.arg(uploader_id),
+  sqlc.arg(filename),
+  sqlc.arg(url),
+  sqlc.arg(content_type),
+  sqlc.arg(size_bytes),
+  sqlc.narg(width),
+  sqlc.narg(height),
+  sqlc.arg(created_at)
+WHERE EXISTS (SELECT 1 FROM workspace WHERE workspace.id = sqlc.arg(workspace_id) FOR KEY SHARE)
+  AND EXISTS (SELECT 1 FROM chat_session WHERE chat_session.id = sqlc.arg(chat_session_id) FOR KEY SHARE)
+  AND EXISTS (SELECT 1 FROM chat_message WHERE chat_message.id = sqlc.arg(chat_message_id) FOR KEY SHARE)
+RETURNING *;
 
 -- name: ListAttachmentsByIDs :many
 SELECT * FROM attachment

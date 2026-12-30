@@ -11,6 +11,7 @@ export {
   PreviewUnsupportedError,
   WORKSPACE_SUBSCRIPTION_ACTIVE_CODE,
 } from "./client";
+export { isMissingRouteError } from "./errors";
 export type {
   ApiClientOptions,
   SessionEndReason,

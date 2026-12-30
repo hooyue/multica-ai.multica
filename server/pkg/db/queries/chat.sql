@@ -348,7 +348,7 @@ WHERE cs.workspace_id = $1 AND cs.creator_id = $2 AND cs.status = 'active'
     OR
     lm.created_at IS NOT NULL
   )
-ORDER BY (cs.pinned_at IS NOT NULL) DESC, cs.pinned_at DESC, COALESCE(lm.created_at, cs.updated_at) DESC;
+ORDER BY (cs.pinned_at IS NOT NULL) DESC, cs.pinned_at DESC, GREATEST(COALESCE(lm.created_at, cs.updated_at), cs.created_at) DESC;
 
 -- name: ListAllChatSessionsByCreator :many
 -- Unlike ListChatSessionsByCreator this returns archived sessions too (for the
@@ -387,7 +387,7 @@ WHERE cs.workspace_id = $1 AND cs.creator_id = $2
     OR
     lm.created_at IS NOT NULL
   )
-ORDER BY (cs.pinned_at IS NOT NULL) DESC, cs.pinned_at DESC, COALESCE(lm.created_at, cs.updated_at) DESC;
+ORDER BY (cs.pinned_at IS NOT NULL) DESC, cs.pinned_at DESC, GREATEST(COALESCE(lm.created_at, cs.updated_at), cs.created_at) DESC;
 
 -- name: ListAgentBuilderSessionsByCreator :many
 -- The caller's unfinished agent-creation conversations.
@@ -565,6 +565,10 @@ UPDATE chat_session
 SET session_id = COALESCE(sqlc.narg('session_id'), session_id),
     work_dir = COALESCE(sqlc.narg('work_dir'), work_dir),
     runtime_id = COALESCE(sqlc.narg('runtime_id'), runtime_id),
+    fork_context_pending = CASE
+        WHEN sqlc.narg('session_id') IS NOT NULL THEN FALSE
+        ELSE fork_context_pending
+    END,
     updated_at = now()
 WHERE id = sqlc.arg('id')
   AND agent_id = sqlc.arg('agent_id');
@@ -631,6 +635,7 @@ UPDATE chat_session cs
 SET session_id = t.session_id,
     runtime_id = t.runtime_id,
     work_dir   = COALESCE(t.work_dir, cs.work_dir),
+    fork_context_pending = FALSE,
     updated_at = now()
 FROM agent_task_queue t
 WHERE t.id = sqlc.arg('task_id')
@@ -819,13 +824,24 @@ DELETE FROM chat_message WHERE chat_session_id = $1;
 -- name: DeleteChatSessionAttachments :many
 -- Replaces the ON DELETE CASCADE of attachment.chat_session_id and, for the
 -- session's messages, of attachment.chat_message_id. An agent's reply files
--- are bound to their message without the session, hence both. Returns the
--- storage URLs for cleanup after commit. Two equality lookups, each on its own
--- partial index.
-DELETE FROM attachment
-WHERE chat_session_id = sqlc.arg(chat_session_id)
-   OR chat_message_id = ANY(sqlc.arg(chat_message_ids)::uuid[])
-RETURNING url;
+-- are bound to their message without the session, hence both. Returns only
+-- storage URLs that no remaining attachment in the workspace references (forked
+-- chats share underlying storage objects until the last referencing row is
+-- deleted).
+WITH deleted AS (
+  DELETE FROM attachment AS target
+  WHERE target.chat_session_id = sqlc.arg(chat_session_id)
+     OR target.chat_message_id = ANY(sqlc.arg(chat_message_ids)::uuid[])
+  RETURNING target.id, target.workspace_id, target.url
+)
+SELECT DISTINCT d.url
+FROM deleted d
+WHERE NOT EXISTS (
+  SELECT 1 FROM attachment other
+  WHERE other.workspace_id = d.workspace_id
+    AND other.url = d.url
+    AND other.id NOT IN (SELECT id FROM deleted)
+);
 
 -- name: DetachTasksFromChatSession :exec
 -- Replaces the ON DELETE SET NULL of agent_task_queue.chat_session_id: the
@@ -2540,3 +2556,86 @@ LIMIT 1;
 SELECT id, COALESCE(chat_input_task_id, id)::uuid AS input_task_id
 FROM agent_task_queue
 WHERE id = ANY(sqlc.arg(task_ids)::uuid[]);
+
+-- name: CreateForkedChatSession :one
+-- Creates an explicit personal chat session forked from an existing session at
+-- a specific message anchor. Keeps session_id and work_dir NULL so the forked
+-- conversation starts a fresh provider session and worktree, and marks
+-- fork_context_pending = TRUE so the first claimed turn injects prior context.
+INSERT INTO chat_session (
+    workspace_id, agent_id, creator_id, title, runtime_id, is_agent_intro,
+    project_id, explicitly_created_at, last_read_at,
+    forked_from_session_id, forked_from_message_id, fork_context_pending, id
+)
+SELECT
+    sqlc.arg(workspace_id),
+    sqlc.arg(agent_id),
+    sqlc.arg(creator_id),
+    sqlc.arg(title),
+    (SELECT runtime_id FROM agent WHERE id = sqlc.arg(agent_id)),
+    FALSE,
+    sqlc.narg(project_id),
+    now(),
+    now(),
+    sqlc.arg(forked_from_session_id),
+    sqlc.arg(forked_from_message_id),
+    TRUE,
+    COALESCE(sqlc.narg('id')::uuid, gen_random_uuid())
+WHERE EXISTS (SELECT 1 FROM workspace WHERE workspace.id = sqlc.arg(workspace_id) FOR KEY SHARE)
+  AND EXISTS (SELECT 1 FROM agent WHERE agent.id = sqlc.arg(agent_id) FOR KEY SHARE)
+RETURNING *;
+
+-- name: GetChatMessageForFork :one
+-- Resolves the fork anchor message inside its session, excluding hidden
+-- channel_command control records.
+SELECT * FROM chat_message
+WHERE id = sqlc.arg(id)
+  AND chat_session_id = sqlc.arg(chat_session_id)
+  AND message_kind != 'channel_command';
+
+-- name: ListChatMessagesUpToAnchor :many
+-- Returns all visible chat messages in chronological order up to and including
+-- the anchor message, capped by row_limit.
+SELECT * FROM chat_message
+WHERE chat_session_id = sqlc.arg(chat_session_id)
+  AND message_kind != 'channel_command'
+  AND (created_at, id) <= (sqlc.arg(anchor_created_at)::timestamptz, sqlc.arg(anchor_id)::uuid)
+ORDER BY created_at ASC, id ASC
+LIMIT sqlc.arg(row_limit);
+
+-- name: CreateForkedChatMessage :one
+-- Inserts a snapshot copy of a message into a newly forked chat session.
+-- Preserves original created_at and role while detaching task_id and channel
+-- provenance so the forked transcript is completely independent of the parent.
+INSERT INTO chat_message (
+    id, chat_session_id, role, content, created_at,
+    failure_reason, elapsed_ms, message_kind, quick_actions,
+    channel_ingested, quoted_message_id
+)
+SELECT
+    sqlc.arg(id),
+    sqlc.arg(chat_session_id),
+    sqlc.arg(role),
+    sqlc.arg(content),
+    sqlc.arg(created_at),
+    sqlc.narg(failure_reason),
+    sqlc.narg(elapsed_ms),
+    sqlc.arg(message_kind),
+    '[]'::jsonb,
+    FALSE,
+    sqlc.narg(quoted_message_id)::uuid
+WHERE EXISTS (SELECT 1 FROM chat_session WHERE chat_session.id = sqlc.arg(chat_session_id) FOR KEY SHARE)
+RETURNING *;
+
+-- name: ListForkHandoffMessages :many
+-- Returns recent visible messages (newest-first) for a forked session's first
+-- cold-start turn. Unlike ListRecentChatMessagesForHandoff, copied historical
+-- messages intentionally carry task_id IS NULL, so this query selects visible
+-- conversation turns directly and relies on the caller to exclude the current
+-- turn's input message IDs.
+SELECT id, role, content, message_kind, created_at
+FROM chat_message
+WHERE chat_session_id = sqlc.arg(chat_session_id)
+  AND message_kind IN ('message', 'onboarding_opening')
+ORDER BY created_at DESC, id DESC
+LIMIT sqlc.arg(row_limit);

@@ -436,5 +436,11 @@
     "empty_turn": "訊息",
     "jump_top": "回到頂部",
     "jump_bottom": "跳至底部"
+  },
+  "fork": {
+    "action": "從此處分叉對話",
+    "failed_toast": "無法分叉此對話",
+    "busy_toast": "請等待目前回覆完成後再分叉",
+    "unsupported_toast": "目前伺服器暫不支援分叉對話"
   }
 }

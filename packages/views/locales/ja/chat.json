@@ -436,5 +436,11 @@
     "empty_turn": "メッセージ",
     "jump_top": "先頭へ",
     "jump_bottom": "末尾へ"
+  },
+  "fork": {
+    "action": "会話を分岐",
+    "failed_toast": "この会話を分岐できませんでした",
+    "busy_toast": "分岐する前に現在の返信が完了するまでお待ちください",
+    "unsupported_toast": "このサーバーは会話の分岐にまだ対応していません"
   }
 }

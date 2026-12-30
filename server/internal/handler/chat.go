@@ -230,19 +230,21 @@ func (h *Handler) ListChatSessions(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			resp = append(resp, ChatSessionResponse{
-				ID:          uuidToString(s.ID),
-				WorkspaceID: uuidToString(s.WorkspaceID),
-				AgentID:     uuidToString(s.AgentID),
-				CreatorID:   uuidToString(s.CreatorID),
-				ProjectID:   uuidToPtr(s.ProjectID),
-				Title:       s.Title,
-				Status:      s.Status,
-				HasUnread:   s.UnreadCount > 0,
-				UnreadCount: int(s.UnreadCount),
-				LastMessage: buildChatLastMessage(s.LastMessageAt, s.LastMessageContent, s.LastMessageRole, s.LastMessageFailureReason, s.LastMessageKind),
-				Pinned:      s.PinnedAt.Valid,
-				CreatedAt:   timestampToString(s.CreatedAt),
-				UpdatedAt:   timestampToString(s.UpdatedAt),
+				ID:                  uuidToString(s.ID),
+				WorkspaceID:         uuidToString(s.WorkspaceID),
+				AgentID:             uuidToString(s.AgentID),
+				CreatorID:           uuidToString(s.CreatorID),
+				ProjectID:           uuidToPtr(s.ProjectID),
+				Title:               s.Title,
+				Status:              s.Status,
+				HasUnread:           s.UnreadCount > 0,
+				UnreadCount:         int(s.UnreadCount),
+				LastMessage:         buildChatLastMessage(s.LastMessageAt, s.LastMessageContent, s.LastMessageRole, s.LastMessageFailureReason, s.LastMessageKind),
+				Pinned:              s.PinnedAt.Valid,
+				ForkedFromSessionID: uuidToPtr(s.ForkedFromSessionID),
+				ForkedFromMessageID: uuidToPtr(s.ForkedFromMessageID),
+				CreatedAt:           timestampToString(s.CreatedAt),
+				UpdatedAt:           timestampToString(s.UpdatedAt),
 			})
 		}
 	} else {
@@ -260,19 +262,21 @@ func (h *Handler) ListChatSessions(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			resp = append(resp, ChatSessionResponse{
-				ID:          uuidToString(s.ID),
-				WorkspaceID: uuidToString(s.WorkspaceID),
-				AgentID:     uuidToString(s.AgentID),
-				CreatorID:   uuidToString(s.CreatorID),
-				ProjectID:   uuidToPtr(s.ProjectID),
-				Title:       s.Title,
-				Status:      s.Status,
-				HasUnread:   s.UnreadCount > 0,
-				UnreadCount: int(s.UnreadCount),
-				LastMessage: buildChatLastMessage(s.LastMessageAt, s.LastMessageContent, s.LastMessageRole, s.LastMessageFailureReason, s.LastMessageKind),
-				Pinned:      s.PinnedAt.Valid,
-				CreatedAt:   timestampToString(s.CreatedAt),
-				UpdatedAt:   timestampToString(s.UpdatedAt),
+				ID:                  uuidToString(s.ID),
+				WorkspaceID:         uuidToString(s.WorkspaceID),
+				AgentID:             uuidToString(s.AgentID),
+				CreatorID:           uuidToString(s.CreatorID),
+				ProjectID:           uuidToPtr(s.ProjectID),
+				Title:               s.Title,
+				Status:              s.Status,
+				HasUnread:           s.UnreadCount > 0,
+				UnreadCount:         int(s.UnreadCount),
+				LastMessage:         buildChatLastMessage(s.LastMessageAt, s.LastMessageContent, s.LastMessageRole, s.LastMessageFailureReason, s.LastMessageKind),
+				Pinned:              s.PinnedAt.Valid,
+				ForkedFromSessionID: uuidToPtr(s.ForkedFromSessionID),
+				ForkedFromMessageID: uuidToPtr(s.ForkedFromMessageID),
+				CreatedAt:           timestampToString(s.CreatedAt),
+				UpdatedAt:           timestampToString(s.UpdatedAt),
 			})
 		}
 	}
@@ -2547,6 +2551,10 @@ type ChatSessionResponse struct {
 	// IsProjectMain marks the canonical 1:1 Lead Agent chat attached to a
 	// Project workbench (MUL-11612).
 	IsProjectMain bool `json:"is_project_main,omitempty"`
+	// ForkedFromSessionID and ForkedFromMessageID record the parent session and
+	// anchor message when this session was created by forking a conversation.
+	ForkedFromSessionID *string `json:"forked_from_session_id,omitempty"`
+	ForkedFromMessageID *string `json:"forked_from_message_id,omitempty"`
 	// ChannelSource is present only for Chats created from an external channel.
 	// IsCurrentChannelRoute distinguishes the active route generation from an
 	// older Chat that remains readable and writable in Multica.
@@ -2708,17 +2716,19 @@ type ChatMessageResponse struct {
 
 func chatSessionToResponse(s db.ChatSession) ChatSessionResponse {
 	return ChatSessionResponse{
-		ID:            uuidToString(s.ID),
-		WorkspaceID:   uuidToString(s.WorkspaceID),
-		AgentID:       uuidToString(s.AgentID),
-		CreatorID:     uuidToString(s.CreatorID),
-		ProjectID:     uuidToPtr(s.ProjectID),
-		Title:         s.Title,
-		Status:        s.Status,
-		Pinned:        s.PinnedAt.Valid,
-		IsProjectMain: s.IsProjectMain,
-		CreatedAt:     timestampToString(s.CreatedAt),
-		UpdatedAt:     timestampToString(s.UpdatedAt),
+		ID:                  uuidToString(s.ID),
+		WorkspaceID:         uuidToString(s.WorkspaceID),
+		AgentID:             uuidToString(s.AgentID),
+		CreatorID:           uuidToString(s.CreatorID),
+		ProjectID:           uuidToPtr(s.ProjectID),
+		Title:               s.Title,
+		Status:              s.Status,
+		Pinned:              s.PinnedAt.Valid,
+		IsProjectMain:       s.IsProjectMain,
+		ForkedFromSessionID: uuidToPtr(s.ForkedFromSessionID),
+		ForkedFromMessageID: uuidToPtr(s.ForkedFromMessageID),
+		CreatedAt:           timestampToString(s.CreatedAt),
+		UpdatedAt:           timestampToString(s.UpdatedAt),
 	}
 }
 

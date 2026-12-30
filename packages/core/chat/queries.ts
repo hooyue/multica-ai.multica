@@ -100,7 +100,11 @@ export function chatSessionsOptions(wsId: string) {
 
 /** Last-activity timestamp used to rank the IM list (newest first). */
 function sessionActivityTime(s: ChatSession): number {
-  return new Date(s.last_message?.created_at ?? s.updated_at).getTime();
+  const lastAt = new Date(s.last_message?.created_at ?? s.updated_at).getTime();
+  const createdAt = new Date(s.created_at).getTime();
+  if (Number.isNaN(createdAt)) return lastAt;
+  if (Number.isNaN(lastAt)) return createdAt;
+  return Math.max(lastAt, createdAt);
 }
 
 /**

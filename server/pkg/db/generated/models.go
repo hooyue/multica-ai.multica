@@ -727,6 +727,9 @@ type ChatSession struct {
 	RollingSummaryUpdatedAt pgtype.Timestamptz `json:"rolling_summary_updated_at"`
 	SessionRolloverAt       pgtype.Timestamptz `json:"session_rollover_at"`
 	IsProjectChannel        bool               `json:"is_project_channel"`
+	ForkedFromSessionID     pgtype.UUID        `json:"forked_from_session_id"`
+	ForkedFromMessageID     pgtype.UUID        `json:"forked_from_message_id"`
+	ForkContextPending      bool               `json:"fork_context_pending"`
 }
 
 type ChatSessionAgentState struct {

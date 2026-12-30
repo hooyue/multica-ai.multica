@@ -16,6 +16,7 @@ import { useAppShell } from "../../layout/app-shell-context";
 import { AgentAccessRevokedBanner } from "./agent-access-revoked-banner";
 import { ArchivedAgentBanner } from "./archived-agent-banner";
 import { ChatInput } from "./chat-input";
+import { ChatForkContext, useChatFork } from "./chat-fork";
 import { ChatQuoteContext, useChatQuote } from "./chat-quote";
 import {
   ChatMessageList,
@@ -250,6 +251,17 @@ export function ChatConversationBody({
     revealRef: annotations.revealSourceRef,
     inputRef: conversation.inputRef,
   });
+  const fork = useChatFork({
+    sessionId,
+    canFork: Boolean(
+      sessionId &&
+        agent &&
+        !agent.archived_at &&
+        statusBannerKind !== "access_revoked" &&
+        statusBannerKind !== "agent_archived" &&
+        statusBannerKind !== "no_agent",
+    ),
+  });
 
   const imageReply = useImageReply();
   const imageReplyValue = useMemo(
@@ -400,6 +412,7 @@ export function ChatConversationBody({
   const messageListKey = stableListKeyRef.current.key;
 
   return (
+    <ChatForkContext value={fork}>
     <ChatQuoteContext value={quote}>
     <ImageReplyContext value={imageReplyValue}>
       <div ref={stageRef} className="relative flex min-h-0 flex-1 flex-col">
@@ -551,5 +564,6 @@ export function ChatConversationBody({
       </div>
     </ImageReplyContext>
     </ChatQuoteContext>
+    </ChatForkContext>
   );
 }
