@@ -253,6 +253,89 @@ func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentPara
 	return i, err
 }
 
+const createClonedChatAttachment = `-- name: CreateClonedChatAttachment :one
+INSERT INTO attachment (
+  id, workspace_id, chat_session_id, chat_message_id,
+  uploader_type, uploader_id, filename, url, content_type, size_bytes,
+  width, height, created_at
+)
+SELECT
+  $1,
+  $2,
+  $3,
+  $4,
+  $5,
+  $6,
+  $7,
+  $8,
+  $9,
+  $10,
+  $11,
+  $12,
+  $13
+WHERE EXISTS (SELECT 1 FROM workspace WHERE workspace.id = $2 FOR KEY SHARE)
+  AND EXISTS (SELECT 1 FROM chat_session WHERE chat_session.id = $3 FOR KEY SHARE)
+  AND EXISTS (SELECT 1 FROM chat_message WHERE chat_message.id = $4 FOR KEY SHARE)
+RETURNING id, workspace_id, issue_id, comment_id, uploader_type, uploader_id, filename, url, content_type, size_bytes, created_at, chat_session_id, chat_message_id, task_id, source_context_id, width, height
+`
+
+type CreateClonedChatAttachmentParams struct {
+	ID            pgtype.UUID        `json:"id"`
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	ChatSessionID pgtype.UUID        `json:"chat_session_id"`
+	ChatMessageID pgtype.UUID        `json:"chat_message_id"`
+	UploaderType  string             `json:"uploader_type"`
+	UploaderID    pgtype.UUID        `json:"uploader_id"`
+	Filename      string             `json:"filename"`
+	Url           string             `json:"url"`
+	ContentType   string             `json:"content_type"`
+	SizeBytes     int64              `json:"size_bytes"`
+	Width         pgtype.Int4        `json:"width"`
+	Height        pgtype.Int4        `json:"height"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
+// Clones an attachment record onto a forked chat session and message while
+// reusing the underlying storage object URL.
+func (q *Queries) CreateClonedChatAttachment(ctx context.Context, arg CreateClonedChatAttachmentParams) (Attachment, error) {
+	row := q.db.QueryRow(ctx, createClonedChatAttachment,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.ChatSessionID,
+		arg.ChatMessageID,
+		arg.UploaderType,
+		arg.UploaderID,
+		arg.Filename,
+		arg.Url,
+		arg.ContentType,
+		arg.SizeBytes,
+		arg.Width,
+		arg.Height,
+		arg.CreatedAt,
+	)
+	var i Attachment
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.IssueID,
+		&i.CommentID,
+		&i.UploaderType,
+		&i.UploaderID,
+		&i.Filename,
+		&i.Url,
+		&i.ContentType,
+		&i.SizeBytes,
+		&i.CreatedAt,
+		&i.ChatSessionID,
+		&i.ChatMessageID,
+		&i.TaskID,
+		&i.SourceContextID,
+		&i.Width,
+		&i.Height,
+	)
+	return i, err
+}
+
 const createSourceContextAttachment = `-- name: CreateSourceContextAttachment :one
 INSERT INTO attachment (
   id, workspace_id, source_context_id, uploader_type, uploader_id,
@@ -319,7 +402,7 @@ WITH deleted AS (
   DELETE FROM attachment
   WHERE attachment.id = $1 AND attachment.workspace_id = $2
     AND attachment.source_context_id IS NULL
-  RETURNING issue_id, comment_id
+  RETURNING id, issue_id, comment_id, url
 ), bumped_issue AS (
   UPDATE issue
   SET revision = revision + 1
@@ -333,7 +416,13 @@ WITH deleted AS (
 )
 SELECT EXISTS(SELECT 1 FROM deleted) AS changed,
        COALESCE((SELECT revision FROM bumped_issue), 0)::bigint AS issue_revision,
-       COALESCE((SELECT revision FROM bumped_comment), 0)::bigint AS comment_revision
+       COALESCE((SELECT revision FROM bumped_comment), 0)::bigint AS comment_revision,
+       EXISTS(
+         SELECT 1 FROM attachment other
+         WHERE other.workspace_id = $2
+           AND other.url IN (SELECT url FROM deleted)
+           AND other.id <> $1
+       ) AS url_still_referenced
 `
 
 type DeleteAttachmentParams struct {
@@ -342,15 +431,21 @@ type DeleteAttachmentParams struct {
 }
 
 type DeleteAttachmentRow struct {
-	Changed         bool  `json:"changed"`
-	IssueRevision   int64 `json:"issue_revision"`
-	CommentRevision int64 `json:"comment_revision"`
+	Changed            bool  `json:"changed"`
+	IssueRevision      int64 `json:"issue_revision"`
+	CommentRevision    int64 `json:"comment_revision"`
+	UrlStillReferenced bool  `json:"url_still_referenced"`
 }
 
 func (q *Queries) DeleteAttachment(ctx context.Context, arg DeleteAttachmentParams) (DeleteAttachmentRow, error) {
 	row := q.db.QueryRow(ctx, deleteAttachment, arg.ID, arg.WorkspaceID)
 	var i DeleteAttachmentRow
-	err := row.Scan(&i.Changed, &i.IssueRevision, &i.CommentRevision)
+	err := row.Scan(
+		&i.Changed,
+		&i.IssueRevision,
+		&i.CommentRevision,
+		&i.UrlStillReferenced,
+	)
 	return i, err
 }
 
@@ -405,16 +500,26 @@ func (q *Queries) DeleteAttachmentsBySourceContext(ctx context.Context, arg Dele
 }
 
 const deleteChatMessageAttachments = `-- name: DeleteChatMessageAttachments :many
-DELETE FROM attachment
-WHERE chat_message_id = ANY($1::uuid[])
-RETURNING url
+WITH deleted AS (
+  DELETE FROM attachment AS target
+  WHERE target.chat_message_id = ANY($1::uuid[])
+  RETURNING target.id, target.workspace_id, target.url
+)
+SELECT DISTINCT d.url
+FROM deleted d
+WHERE NOT EXISTS (
+  SELECT 1 FROM attachment other
+  WHERE other.workspace_id = d.workspace_id
+    AND other.url = d.url
+    AND other.id NOT IN (SELECT id FROM deleted)
+)
 `
 
 // Replaces the ON DELETE CASCADE of attachment.chat_message_id for a message
 // deleted on its own (a removed chat input, a silent wakeup turn's hidden row).
 // Lock the message before this (LockUserChatInputByTask), so a writer binding
-// a file to it has committed. Returns the storage URLs for cleanup after
-// commit.
+// a file to it has committed. Returns only storage URLs no longer referenced by
+// any other attachment in the workspace.
 func (q *Queries) DeleteChatMessageAttachments(ctx context.Context, chatMessageIds []pgtype.UUID) ([]string, error) {
 	rows, err := q.db.Query(ctx, deleteChatMessageAttachments, chatMessageIds)
 	if err != nil {

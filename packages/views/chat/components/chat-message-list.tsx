@@ -111,6 +111,7 @@ import {
   wakeupReportState,
 } from "./chat-wakeups";
 import { ChatThinkingStream } from "./chat-thinking-stream";
+import { ForkConversationButton } from "./chat-fork";
 import { ChatQuoteContext, QuotedMessageLine, QuoteReplyButton } from "./chat-quote";
 import { CollapsibleSlot } from "./collapsible-slot";
 import { InlineChatQueue, type InlineChatQueueProps } from "./chat-inline-queue";
@@ -1912,6 +1913,7 @@ function MessageFooter({
       {showCopy && (
         <MessageCopyButton content={copyContent} />
       )}
+      {!isPending && <ForkConversationButton message={message} />}
       {!isPending && <QuoteReplyButton message={message} />}
     </div>
   );

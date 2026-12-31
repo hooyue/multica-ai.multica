@@ -43,6 +43,7 @@ vi.mock("@multica/core/auth", () => ({
     sel({ user: { id: "user-1" } }),
 }));
 vi.mock("@multica/core/paths", () => ({
+  useCurrentWorkspace: () => ({ id: "ws-1", slug: "ws-1" }),
   useWorkspacePaths: () => ({
     agentDetail: (id: string) => `/ws-1/agents/${id}`,
     runtimes: () => "/ws-1/runtimes",
@@ -69,6 +70,7 @@ vi.mock("@multica/core/api", () => ({
     compactProjectChat: (...args: unknown[]) => mocks.compactProjectChat(...args),
   },
   dispatchReasonCode: () => undefined,
+  isMissingRouteError: () => false,
 }));
 vi.mock("@multica/core/agents", () => ({
   isAgentRuntimeBound: (agent: { runtime_id?: string | null }) => Boolean(agent.runtime_id),
@@ -115,6 +117,7 @@ vi.mock("@multica/core/appearance", async (importOriginal) => ({
 }));
 vi.mock("../../navigation", () => ({
   useNavigation: () => ({ push: vi.fn(), replace: vi.fn(), pathname: "/ws-1/docs", searchParams: new URLSearchParams() }),
+  useOptionalNavigation: () => ({ push: vi.fn(), replace: vi.fn(), pathname: "/ws-1/docs", searchParams: new URLSearchParams() }),
   AppLink: ({ children, ...props }: { children?: ReactNode; href: string }) => (
     <a {...props}>{children}</a>
   ),

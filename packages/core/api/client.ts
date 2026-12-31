@@ -399,6 +399,7 @@ import {
   ChatPendingTaskSchema,
   ChatQueuedTaskSchema,
   ChatSessionListSchema,
+  ChatSessionSchema,
   PrioritizeQueuedChatTaskResponseSchema,
   ReorderQueuedChatTasksResponseSchema,
   SendChatMessageResponseSchema,
@@ -430,6 +431,7 @@ import {
   EMPTY_CHAT_MESSAGE_LIST,
   EMPTY_CHAT_PENDING_TASK,
   EMPTY_CHAT_QUEUED_TASK,
+  EMPTY_CHAT_SESSION,
   EMPTY_CHAT_SESSION_LIST,
   EMPTY_PRIORITIZE_QUEUED_CHAT_TASK_RESPONSE,
   EMPTY_REORDER_QUEUED_CHAT_TASKS_RESPONSE,
@@ -5655,6 +5657,24 @@ export class ApiClient {
       method: "POST",
       headers: workspaceHeader(workspace),
       body: JSON.stringify(data),
+    });
+  }
+
+  async forkChatSession(
+    sessionId: string,
+    data: {
+      message_id: string;
+      title?: string;
+    },
+    workspace?: WorkspaceScope,
+  ): Promise<ChatSession> {
+    const raw: unknown = await this.fetch(`/api/chat/sessions/${sessionId}/fork`, {
+      method: "POST",
+      headers: workspaceHeader(workspace),
+      body: JSON.stringify(data),
+    });
+    return parseWithFallback(raw, ChatSessionSchema, EMPTY_CHAT_SESSION, {
+      endpoint: "POST /api/chat/sessions/:id/fork",
     });
   }
 

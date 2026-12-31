@@ -4849,6 +4849,15 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 					resp.ChatMessage = handoff
 				}
 			}
+		} else if !cs.IsProjectMain && cs.ForkContextPending && resp.PriorSessionID == "" {
+			if forkHandoff := h.buildForkChatHandoffPrefix(r.Context(), cs, messageIDs); forkHandoff != "" {
+				handoff = forkHandoff
+				if resp.ChatMessage != "" {
+					resp.ChatMessage = forkHandoff + "\n\n" + resp.ChatMessage
+				} else {
+					resp.ChatMessage = forkHandoff
+				}
+			}
 		}
 		resp.ChatSkillMessage = memberChatSkillMessage(task.Context, currentTurnMessages)
 		if !task.IssueID.Valid && resp.WakeupID == "" && !task.AutopilotRunID.Valid &&

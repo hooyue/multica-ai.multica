@@ -444,5 +444,11 @@
     "empty_turn": "Message",
     "jump_top": "Jump to top",
     "jump_bottom": "Jump to bottom"
+  },
+  "fork": {
+    "action": "Fork conversation",
+    "failed_toast": "Couldn't fork this conversation",
+    "busy_toast": "Wait for the current reply to finish before forking",
+    "unsupported_toast": "This server does not support forking conversations yet"
   }
 }

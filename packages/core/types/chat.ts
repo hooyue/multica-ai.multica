@@ -116,6 +116,10 @@ export interface ChatSession {
   pinned?: boolean;
   /** True when this session is a Project workbench's canonical 1:1 Lead chat. */
   is_project_main?: boolean;
+  /** Parent session ID when this chat was forked from an earlier conversation. */
+  forked_from_session_id?: string | null;
+  /** Anchor message ID in the parent session where this chat forked. */
+  forked_from_message_id?: string | null;
   /** Present for Chats created by an external Channel. Historical Chats keep
    *  their source even after a newer route generation becomes current. */
   channel_source?: ChatChannelSource;

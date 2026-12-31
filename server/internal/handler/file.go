@@ -1815,7 +1815,9 @@ func (h *Handler) DeleteAttachment(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	h.deleteS3Object(r.Context(), att.Url)
+	if !deleted.UrlStillReferenced {
+		h.deleteS3Object(r.Context(), att.Url)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -78,6 +78,7 @@ vi.mock("./use-chat-resize", () => ({
 }));
 vi.mock("../../navigation", () => ({
   useNavigation: () => ({ pathname: context.pathname, searchParams: new URLSearchParams() }),
+  useOptionalNavigation: () => ({ pathname: context.pathname, searchParams: new URLSearchParams(), push: () => {} }),
   // The agent's avatar in the composer area links to its profile.
   useIntentNavigate: () => () => {},
 }));

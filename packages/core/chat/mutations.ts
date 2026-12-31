@@ -273,6 +273,57 @@ export function useCreateChatSession() {
 }
 
 /**
+ * Forks an existing chat session up to a specific message anchor into a new
+ * personal session. Never creates optimistically — callers await the server
+ * response before opening the forked tab.
+ */
+export function useForkChatSession() {
+  const qc = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      workspaceId,
+      sessionId,
+      messageId,
+      title,
+    }: {
+      workspaceId: string;
+      sessionId: string;
+      messageId: string;
+      title?: string;
+    }) => {
+      logger.info("forkChatSession.start", { sessionId, messageId });
+      return api.forkChatSession(
+        sessionId,
+        { message_id: messageId, ...(title ? { title } : {}) },
+        { workspaceId },
+      );
+    },
+    onSuccess: (session, { workspaceId }) => {
+      logger.info("forkChatSession.success", {
+        sessionId: session.id,
+        forkedFromSessionId: session.forked_from_session_id,
+      });
+      if (!session.id) return;
+      qc.setQueryData<ChatSession[]>(chatKeys.sessions(workspaceId), (old) => {
+        if (!old) return [session];
+        const exists = old.some((s) => s.id === session.id);
+        const next = exists
+          ? old.map((s) => (s.id === session.id ? { ...s, ...session } : s))
+          : [session, ...old];
+        return sortChatSessions(next);
+      });
+    },
+    onError: (err, { sessionId, messageId }) => {
+      logger.error("forkChatSession.error", { sessionId, messageId, err });
+    },
+    onSettled: (_session, _err, { workspaceId }) => {
+      qc.invalidateQueries({ queryKey: chatKeys.sessions(workspaceId) });
+    },
+  });
+}
+
+/**
  * Clears the session's unread state server-side. Optimistically flips
  * has_unread to false in the cached list so the FAB badge drops
  * immediately. The server broadcasts chat:session_read so other devices

@@ -444,5 +444,11 @@
     "empty_turn": "Mensagem",
     "jump_top": "Ir para o topo",
     "jump_bottom": "Ir para o fim"
+  },
+  "fork": {
+    "action": "Ramificar conversa",
+    "failed_toast": "Não foi possível ramificar esta conversa",
+    "busy_toast": "Aguarde a resposta atual terminar antes de ramificar",
+    "unsupported_toast": "Este servidor ainda não oferece suporte para ramificar conversas"
   }
 }

@@ -436,5 +436,11 @@
     "empty_turn": "메시지",
     "jump_top": "맨 위로",
     "jump_bottom": "맨 아래로"
+  },
+  "fork": {
+    "action": "대화 분기",
+    "failed_toast": "이 대화를 분기하지 못했습니다",
+    "busy_toast": "분기하기 전에 현재 응답이 완료될 때까지 기다려 주세요",
+    "unsupported_toast": "이 서버는 아직 대화 분기를 지원하지 않습니다"
   }
 }

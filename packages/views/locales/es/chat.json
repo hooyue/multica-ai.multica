@@ -444,5 +444,11 @@
     "empty_turn": "Mensaje",
     "jump_top": "Ir arriba",
     "jump_bottom": "Ir abajo"
+  },
+  "fork": {
+    "action": "Bifurcar conversación",
+    "failed_toast": "No se pudo bifurcar esta conversación",
+    "busy_toast": "Espera a que termine la respuesta actual antes de bifurcar",
+    "unsupported_toast": "Este servidor aún no admite bifurcar conversaciones"
   }
 }

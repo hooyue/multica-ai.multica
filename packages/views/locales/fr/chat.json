@@ -444,5 +444,11 @@
     "empty_turn": "Message",
     "jump_top": "Haut de conversation",
     "jump_bottom": "Bas de conversation"
+  },
+  "fork": {
+    "action": "Créer une branche",
+    "failed_toast": "Impossible de créer une branche de cette conversation",
+    "busy_toast": "Attendez la fin de la réponse en cours avant de créer une branche",
+    "unsupported_toast": "Ce serveur ne prend pas encore en charge la création de branches"
   }
 }
